@@ -216,51 +216,32 @@ func build_car():
 	add_child(car)
 	body = Node3D.new()
 	car.add_child(body)
-	var paint = material(Color(0.77,0.19,0.055),0.32)
-	var dark = material(Color(0.035,0.043,0.048),0.62)
-	var glass = material(Color(0.12,0.23,0.27),0.18)
-	var metal = material(Color(0.45,0.47,0.46),0.32)
-	var lamp = material(Color(0.95,0.86,0.65),0.3)
-	box(body,Vector3(1.65,0.45,3.5),Vector3(0,0.82,0),paint)
-	box(body,Vector3(1.55,0.24,1.15),Vector3(0,1.14,-1.15),paint)
-	box(body,Vector3(1.48,0.68,1.48),Vector3(0,1.38,0.15),glass)
-	box(body,Vector3(1.57,0.12,1.58),Vector3(0,1.76,0.15),paint)
-	box(body,Vector3(1.7,0.22,0.85),Vector3(0,1.12,1.28),dark)
-	box(body,Vector3(1.8,0.18,0.18),Vector3(0,0.69,1.8),metal)
-	box(body,Vector3(1.8,0.18,0.18),Vector3(0,0.69,-1.8),metal)
-	for x in [-0.55,0.55]:
-		box(body,Vector3(0.35,0.18,0.05),Vector3(x,0.99,-1.78),lamp)
-		box(body,Vector3(0.26,0.16,0.05),Vector3(x,0.99,1.78),paint)
+	var model = preload("res://muscle_car.glb").instantiate()
+	body.add_child(model)
+	var rubber = material(Color(0.025,0.028,0.032),0.85)
+	var alloy = material(Color(0.65,0.70,0.74),0.23)
+	alloy.metallic = 0.85
+	var brake_mat = material(Color(0.16,0.17,0.18),0.5)
 	for off in wheel_offsets:
 		var pivot = Node3D.new()
 		car.add_child(pivot)
-		pivot.position = off + Vector3(0,0.48,0)
+		pivot.position = off + Vector3(0,0.46,0)
 		wheels.append(pivot)
 		var spin = Node3D.new()
 		pivot.add_child(spin)
 		wheel_meshes.append(spin)
-		var tire = MeshInstance3D.new()
-		var cyl = CylinderMesh.new()
-		cyl.top_radius = 0.43
-		cyl.bottom_radius = 0.43
-		cyl.height = 0.31
-		cyl.radial_segments = 16
-		tire.mesh = cyl
-		tire.material_override = dark
-		tire.rotation.z = PI/2
-		spin.add_child(tire)
-		var hub = MeshInstance3D.new()
-		var hc = CylinderMesh.new()
-		hc.top_radius = 0.22
-		hc.bottom_radius = 0.22
-		hc.height = 0.325
-		hub.mesh = hc
-		hub.material_override = metal
-		hub.rotation.z = PI/2
-		spin.add_child(hub)
+		wheel_cylinder(spin,0.46,0.32,Vector3.ZERO,rubber)
+		var side = signf(off.x)
+		wheel_cylinder(spin,0.30,0.025,Vector3(side*0.17,0,0),alloy)
+		wheel_cylinder(spin,0.245,0.03,Vector3(side*0.187,0,0),brake_mat)
+		for j in range(5):
+			var angle = TAU*float(j)/5.0
+			var spoke = box(spin,Vector3(0.035,0.19,0.055),Vector3(side*0.211,cos(angle)*0.135,sin(angle)*0.135),alloy)
+			spoke.rotation.x = angle
+		wheel_cylinder(spin,0.08,0.04,Vector3(side*0.22,0,0),alloy)
 	dust = GPUParticles3D.new()
-	dust.amount = 100
-	dust.lifetime = 1.5
+	dust.amount = 48
+	dust.lifetime = 1.1
 	dust.local_coords = false
 	dust.position = Vector3(0,0.35,1.7)
 	var pm = ParticleProcessMaterial.new()
@@ -275,12 +256,26 @@ func build_car():
 	var puff = SphereMesh.new()
 	puff.radius = 0.15
 	puff.height = 0.3
-	var dm = material(Color(0.61,0.46,0.30,0.45))
+	var dm = material(Color(0.61,0.46,0.30,0.35))
 	dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	puff.material = dm
 	dust.draw_pass_1 = puff
 	car.add_child(dust)
 	dust.emitting = false
+
+func wheel_cylinder(parent: Node3D, radius: float, width: float, pos: Vector3, mat: Material):
+	var m = MeshInstance3D.new()
+	var c = CylinderMesh.new()
+	c.top_radius = radius
+	c.bottom_radius = radius
+	c.height = width
+	c.radial_segments = 24
+	c.rings = 1
+	m.mesh = c
+	m.material_override = mat
+	m.rotation.z = PI/2
+	m.position = pos
+	parent.add_child(m)
 
 func reset_race():
 	distance = START
@@ -354,7 +349,7 @@ func _physics_process(dt):
 		var force = (desired-spring_pos[i])*65.0-spring_vel[i]*12.0
 		spring_vel[i] += force*dt
 		spring_pos[i] += spring_vel[i]*dt
-		wheels[i].position.y = 0.43+spring_pos[i]
+		wheels[i].position.y = 0.46+spring_pos[i]
 		wheels[i].rotation.y = -steer*0.35 if i>=2 else 0
 		wheel_meshes[i].rotation.x -= speed*dt/0.43
 		if i>=2: front += spring_pos[i]
@@ -367,13 +362,8 @@ func _physics_process(dt):
 	dust.amount_ratio = clampf(speed/22.0,0.1,1)
 	if motion_blur:
 		(blur_rect.material as ShaderMaterial).set_shader_parameter("strength",speed/27.0*0.018)
-	# Small wheel ruts are visual depressions, rebuilt infrequently.
-	if speed>8 and int(z/12)!=last_rut:
-		last_rut = int(z/12)
-		for off in wheel_offsets:
-			var w = car.to_global(off)
-			ruts[str(roundi(w.x))+":"+str(roundi(-w.z))] = 0.08
-		rebuild_terrain()
+	# Terrain is built once at startup; no full mesh rebuild during driving.
+
 	update_camera(dt)
 	distance = z
 	hud.text = "%03d km/h   |   %02d:%02d   |   %d / %d m" % [int(speed*3.6),int(elapsed)/60,int(elapsed)%60,int(clampf(z-START,0,LENGTH-START)),int(LENGTH-START)]
