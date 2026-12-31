@@ -14,23 +14,24 @@ jobs:
     runs-on: ubuntu-22.04
 
     steps:
-      - name: Download Project
+      - name: Checkout Project
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install SDK
+      - name: Configure Android SDK
         run: |
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "Android SDK: $ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT"
+          ls "$ANDROID_SDK_ROOT/platforms"
+          ls "$ANDROID_SDK_ROOT/build-tools"
 
-      - name: Install Godot
+      - name: Download Godot 4.3
         run: |
           wget -q https://github.com/godotengine/godot/releases/download/4.3-stable/Godot_v4.3-stable_linux.x86_64.zip
           unzip -q Godot_v4.3-stable_linux.x86_64.zip
@@ -43,12 +44,25 @@ jobs:
           unzip -q Godot_v4.3-stable_export_templates.tpz
           cp -a templates/. "$HOME/.local/share/godot/export_templates/4.3.stable/"
 
-      - name: Configure Android
+      - name: Generate Debug Keystore
         run: |
-          mkdir -p "$HOME/.config/godot" "$HOME/.android" build
-          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Configure Godot
+        run: |
+          mkdir -p "$HOME/.config/godot"
           cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
+
           [resource]
           export/android/android_sdk_path = "$ANDROID_HOME"
           export/android/java_sdk_path = "$JAVA_HOME"
@@ -57,13 +71,22 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
-      - name: Import Project
+      - name: Import Godot Project
         run: |
-          ./Godot_v4.3-stable_linux.x86_64 --headless --editor --path . --import
+          ./Godot_v4.3-stable_linux.x86_64 \
+            --headless \
+            --editor \
+            --path . \
+            --import
 
-      - name: Build APK
+      - name: Build Android APK
         run: |
-          ./Godot_v4.3-stable_linux.x86_64 --headless --path . --export-debug Android build/DustTrail.apk
+          mkdir -p build
+          ./Godot_v4.3-stable_linux.x86_64 \
+            --headless \
+            --path . \
+            --export-debug "Android" \
+            build/DustTrail.apk
           test -s build/DustTrail.apk
 
       - name: Upload APK
@@ -71,3 +94,4 @@ jobs:
         with:
           name: DustTrail-Android-APK
           path: build/DustTrail.apk
+          if-no-files-found: error
